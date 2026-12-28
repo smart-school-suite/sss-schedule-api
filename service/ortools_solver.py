@@ -102,6 +102,12 @@ class ORToolsScheduler:
             if required_failures:
                 return self._build_response("ERROR", [], 0.0, hard_failures=required_failures, soft_failures=[])
 
+            # A course without a single usable slot has no variables, so the solver would
+            # leave it out and still call the timetable complete.
+            unplaceable = self._courses_without_a_slot()
+            if unplaceable:
+                return self._create_infeasible_response(unplaceable)
+
             # Step 6: Add soft constraints and objective (only after hard constraints pass)
             self._add_soft_constraints_and_objective()
             
@@ -506,6 +512,15 @@ class ORToolsScheduler:
 
         # 4. Required joint course periods: fix assignments at exact (day, start_time, end_time)
         # (validation and constraint addition done in _add_required_joint_period_constraints)
+
+    def _courses_without_a_slot(self) -> List[str]:
+        """Courses that fit nowhere, e.g. because the teacher is busy (also in other branches) all week."""
+        return [
+            f"No free period for {course.course_title}: {course.teacher_name} or every suitable hall is busy, "
+            "or it is a break, in all periods."
+            for course_idx, course in enumerate(self.request.teacher_courses)
+            if not any(halls for slots in self.variables[course_idx]["assignment"].values() for halls in slots.values())
+        ]
 
     def _find_slot_index(self, day: str, start_time_str: str, end_time_str: str) -> Optional[int]:
         """Return slot index for (day, start_time, end_time) or None if no matching slot."""
