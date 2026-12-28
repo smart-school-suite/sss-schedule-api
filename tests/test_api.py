@@ -1002,3 +1002,78 @@ def test_soft_constraint_requested_free_periods_accepts_request():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# ============================================
+# TEACHERS WHO ALSO WORK IN OTHER BRANCHES
+# ============================================
+# The caller sends what a teacher is booked for elsewhere as teacher_busy_periods.
+# Those rarely line up with this school's own periods, so any overlap must block.
+
+def _backend_request(busy, joint_periods=None):
+    """Backend-format request: one teacher, one-hour periods, two short days."""
+    return {
+        "teachers": [{"teacher_id": "t1", "teacher_name": "Ada"}],
+        "teacher_courses": [{"teacher_id": "t1", "course_id": "c1", "course_name": "Algorithms",
+                             "course_type": ["Theoritical"], "course_credit": 2}],
+        "teacher_preferred_periods": [{"teacher_id": "t1", "day": "monday", "start_time": "08:00", "end_time": "12:00"}],
+        "teacher_busy_periods": [{"teacher_id": "t1", **period} for period in busy],
+        "halls": [{"hall_id": "h1", "hall_name": "Room 1", "hall_capacity": 40, "hall_type": ["lecture"]}],
+        "hall_busy_periods": [],
+        "hard_constraints": {
+            "operational_period": {"start_time": "08:00", "end_time": "12:00", "operational_days": ["monday", "tuesday"]},
+            "break_period": {"start_time": "10:00", "end_time": "10:30"},
+            "schedule_period_duration_minutes": {"duration_minutes": 60},
+            "required_joint_course_periods": joint_periods or [],
+        },
+        "soft_constraints": {},
+    }
+
+
+def _lessons(data):
+    return [
+        (day["day"].lower(), slot["start_time"], slot["end_time"])
+        for day in data["timetable"] for slot in day["slots"] if not slot.get("break", False)
+    ]
+
+
+@pytest.mark.parametrize("mode", ["with-preference", "without-preference"])
+def test_partial_overlap_with_a_booking_elsewhere_is_blocked(mode):
+    """A booking from 08:45 to 09:15 blocks both periods it touches, on that day only."""
+    busy = [
+        {"day": "Monday", "start_time": "08:45", "end_time": "09:15"},
+        {"day": "monday", "start_time": "10:30", "end_time": "12:00"},
+        {"day": "tuesday", "start_time": "07:00", "end_time": "09:00"},
+    ]
+    response = client.post(f"/api/v1/schedule/{mode}", json=_backend_request(busy))
+
+    assert response.status_code == 200
+    lessons = _lessons(response.json())
+    assert lessons, response.json()
+    for day, start, end in lessons:
+        for period in busy:
+            if period["day"].lower() == day:
+                assert not (start < period["end_time"] and period["start_time"] < end), (day, start, end, period)
+
+
+def test_a_teacher_booked_elsewhere_all_week_gets_no_lesson():
+    busy = [{"day": day, "start_time": "08:00", "end_time": "12:00"} for day in ("monday", "tuesday")]
+    response = client.post("/api/v1/schedule/without-preference", json=_backend_request(busy))
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ERROR"
+    assert _lessons(data) == []
+    assert "No free period for Algorithms" in response.text
+
+
+def test_a_required_joint_period_does_not_override_a_booking_elsewhere():
+    joint = [{"course_id": "c1", "teacher_id": "t1",
+              "periods": [{"day": "monday", "start_time": "08:00", "end_time": "09:00"}]}]
+    busy = [{"day": "monday", "start_time": "08:30", "end_time": "09:30"}]
+    response = client.post("/api/v1/schedule/without-preference", json=_backend_request(busy, joint))
+
+    assert response.status_code == 200
+    data = response.json()
+    assert ("monday", "08:00", "09:00") not in _lessons(data)
+    assert data["status"] != "OPTIMAL"

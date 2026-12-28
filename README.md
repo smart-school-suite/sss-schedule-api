@@ -83,7 +83,8 @@ This API supports two scheduling modes:
 ### Hard Constraints (Must be satisfied)
 - ✅ No overlapping scheduled slots
 - ✅ No hall overlapping allowed
-- ✅ Teacher busy period enforcement
+- ✅ Teacher busy period enforcement: any overlap with a period blocks it, so lessons a teacher gives in
+  another school branch can be sent as `teacher_busy_periods` even when they don't line up with this grid
 - ✅ Hall busy period enforcement
 - ✅ Break period enforcement
 - ✅ Course type → Hall type matching (practical → lab, theory → lecture)

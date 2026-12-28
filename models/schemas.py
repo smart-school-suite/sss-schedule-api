@@ -22,7 +22,7 @@ class TeacherPreferredTeachingPeriod(BaseModel):
 
 
 class TeacherBusyPeriod(BaseModel):
-    """Times when teacher is unavailable (hard constraint)"""
+    """Times when teacher is unavailable, here or in another branch (hard constraint)"""
     start_time: str  # HH:MM format
     end_time: str
     day: str         # lowercase: "monday", "tuesday", etc.
